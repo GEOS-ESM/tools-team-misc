@@ -16,10 +16,13 @@ class SimpleNetCDFDataService(object):
         self.filename = ""
         self.stream = stream
 
-    def open(self, collection, pdate, fdate=None):
+    def open(self, collection, pdate=None, fdate=None):
 
-        time_dt = dt.datetime.strptime(pdate, "%Y%m%d_%H%Mz")
-        fname = time_dt.strftime(self.stream.uri)
+        fname = self.stream.uri
+
+        if pdate is not None:
+            time_dt = dt.datetime.strptime(pdate, "%Y%m%d_%H%Mz")
+            fname = time_dt.strftime(self.stream.uri)
 
         if fdate:
             fcst_dt = dt.datetime.strptime(fdate, "%Y%m%d_%Hz")
@@ -69,6 +72,45 @@ class SimpleNetCDFDataService(object):
             expr = self.stream.vars[name]
             varname, collection = expr.split(".")
             filename = self.open(collection, pdate, fdate)
+
+            var = self.get_var(varname)
+            lats, lons = self.get_coords()
+
+            metadata = {
+                "units": getattr(var, "units", ""),
+                "long_name": getattr(var, "long_name", varname),
+                "collection": collection,
+                "grid": self.stream.grid,
+                "file": os.path.basename(filename),
+            }
+
+            logger.info(f"Using file      : {filename}")
+            logger.info(f"Using collection: {collection}")
+            logger.info(f"Using variable  : {varname}")
+
+            data = var[:]
+            if data.ndim >= 3:
+                data = data[0]
+
+            return data, lats, lons, metadata
+
+        raise ValueError(
+            f"None of the specified variables were found. Searched for: {variables}"
+        )
+
+    def read_constant_variable(self, variables):
+        if isinstance(variables, str):
+            variables = [variables]
+
+        for name in variables:
+
+            if name not in self.stream.vars:
+                logger.debug(f"{name} not in {self.stream} variable list.")
+                continue
+
+            expr = self.stream.vars[name]
+            varname, collection = expr.split(".")
+            filename = self.open(collection)
 
             var = self.get_var(varname)
             lats, lons = self.get_coords()
