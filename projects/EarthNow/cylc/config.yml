@@ -58,6 +58,7 @@ plot_conus_latlon:
     - aerosols
     - carbon
     - geocolor
+    - t2m_anom
   streams: [conus2km]
   regions: [conus]
 # Product Definitions
