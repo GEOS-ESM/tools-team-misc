@@ -1,0 +1,265 @@
+"""
+Data Readers Module
+
+Provides utilities for reading climatology and topography data used in the
+T2M anomaly product calculation.
+
+See docs/T2M_ANOMALY.md for complete documentation.
+"""
+
+from io import Reader
+import numpy as np
+from datetime import datetime
+from pathlib import Path
+from scipy import ndimage
+from typing import Tuple, Optional, Union
+
+from earthnow import paths
+from earthnow.wxmaps_utils import parse_date_string
+from earthnow.data_readers.merra2_constant import merra2_constant
+import netCDF4
+
+# Constants
+GRAVITY = 9.80665  # m/s^2
+LAPSE_RATE = 6.0  # °C/km (standard atmospheric lapse rate)
+
+
+def read_climatology_3day_smooth(
+    date: Union[str, datetime],
+    target_shape: Tuple[int, int],
+    climatology_file: str = None,
+) -> np.ndarray:
+    """
+    Read climatology data with 3-day running mean smoothing.
+
+    Reads climatology for the previous day, current day, and next day, then
+    applies a 3-day running mean filter. Also performs linear interpolation
+    within the current day based on hour/minute.
+
+    Parameters
+    ----------
+    date : str or datetime
+        Target date/time for climatology. String format: YYYYMMDD_HHz or YYYYMMDD_HHMMz
+    target_shape: Tuple[int, int]
+        Target shape (nlats, nlons) for regridding the climatology data
+    climatology_file : str, optional
+        Path to climatology NetCDF file
+
+    Returns
+    -------
+    np.ndarray
+        Climatology field interpolated to target time and resolution,
+        shape (target_lats, target_lons) in Celsius
+
+    Raises
+    ------
+    FileNotFoundError
+        If climatology file does not exist
+    ImportError
+        If netCDF4 is not available
+    RuntimeError
+        If error occurs reading climatology data
+    """
+    # Convert string to datetime if needed
+    if isinstance(date, str):
+        date = parse_date_string(date)
+
+    if climatology_file is None:
+        climatology_file = str(paths.CLIMATOLOGY_FILE)
+
+    if not Path(climatology_file).exists():
+        raise FileNotFoundError(f"Climatology file not found: {climatology_file}")
+
+    try:
+        ds = netCDF4.Dataset(climatology_file, "r")
+
+        # Get day of year (1-365, no leap years in climatology)
+        doy = date.timetuple().tm_yday
+        doy = min(doy, 365)  # Cap at 365 for edge cases
+
+        # Get previous and next days (with bounds checking)
+        doy_prev = max(1, doy - 1)
+        doy_next = min(365, doy + 1)
+
+        # Read 3 days of climatology
+        # Note: doy is 1-indexed, but array indices are 0-indexed
+        clim_prev = ds.variables["t2mmeanclim"][doy_prev - 1, :, :]
+        clim_curr = ds.variables["t2mmeanclim"][doy - 1, :, :]
+        clim_next = ds.variables["t2mmeanclim"][doy_next - 1, :, :]
+
+        ds.close()
+
+        # Transpose from (lon, lat) to (lat, lon) if needed
+        if clim_prev.shape[0] > clim_prev.shape[1]:
+            # Assuming lon > lat, so it's (lon, lat)
+            clim_prev = clim_prev.T
+            clim_curr = clim_curr.T
+            clim_next = clim_next.T
+
+        # Time interpolation within current day
+        hour_frac = (date.hour + date.minute / 60.0) / 24.0
+        clim_inst = clim_curr * hour_frac + clim_prev * (1.0 - hour_frac)
+
+        # 3-day running mean for smoothing
+        clim_smooth = (clim_prev + clim_inst + clim_next) / 3.0
+
+        # Regrid to target resolution if needed
+        if clim_smooth.shape != target_shape:
+            print(f"Regridding climatology from {clim_smooth.shape} to {target_shape}")
+            clim_smooth = regrid_data(clim_smooth, target_shape[1], target_shape[0])
+
+        return clim_smooth
+
+    except Exception as e:
+        raise RuntimeError(f"Error reading climatology: {e}")
+
+
+def read_merra2_reference_topography(target_lons: int, target_lats: int) -> np.ndarray:
+    """
+    Read MERRA-2 reference topography (surface geopotential height) from the constant collection const_2d_asm_Nx.
+
+    Parameters
+    ----------
+    target_lons : int
+        Number of longitude points for target grid
+    target_lats : int
+        Number of latitude points for target grid
+
+    Returns
+    -------
+    np.ndarray
+        Reference topography in meters, shape (target_lats, target_lons)
+    """
+    # Use MERRA-2 reader
+    reader = merra2_constant()
+    merra2_phis, _, _, _ = reader.read_constant_variable(
+        variables=["PHIS"]
+    )  # Load PHIS variable
+
+    # Convert geopotential to height in meters (PHIS / g)
+    merra2_m = merra2_phis / GRAVITY
+
+    # Regrid to target resolution if needed
+    if merra2_m.shape != (target_lats, target_lons):
+        print(
+            f"Regridding MERRA-2 reference topography  from {merra2_m.shape} to ({target_lats}, {target_lons})"
+        )
+        merra2_m = regrid_data(merra2_m, target_lons, target_lats)
+
+    return merra2_m
+
+
+def regrid_data(
+    data: np.ndarray,
+    target_lons: int,
+    target_lats: int,
+    order: int = 1,
+) -> np.ndarray:
+    """
+    Regrid data to target resolution using interpolation. Uses scipy's ndimage.zoom with configurable interpolation order.
+
+    Parameters
+    ----------
+    data : np.ndarray
+        Input data, shape (nlats, nlons)
+    target_lons : int
+        Target number of longitude points
+    target_lats : int
+        Target number of latitude points
+    order : int, optional
+        Interpolation order (0=nearest, 1=linear, 3=cubic). Default: 1 (linear)
+
+    Returns
+    -------
+    np.ndarray
+        Regridded data, shape (target_lats, target_lons)
+
+    Raises
+    ------
+    ValueError
+        If input data dimensions are invalid
+    """
+    if len(data.shape) != 2:
+        raise ValueError(f"Expected 2D data, got shape {data.shape}")
+
+    current_lats, current_lons = data.shape
+    if current_lats == 0 or current_lons == 0:
+        raise ValueError("Input data has zero dimension")
+
+    zoom_factors = (target_lats / current_lats, target_lons / current_lons)
+    regridded = ndimage.zoom(data, zoom_factors, order=order)
+    return regridded
+
+
+def calculate_temperature_anomaly(
+    t2m: np.ndarray,
+    climatology: np.ndarray,
+    model_elevation: np.ndarray,
+    reference_elevation: Optional[np.ndarray] = None,
+    lapse_rate: float = LAPSE_RATE,
+) -> np.ndarray:
+    """
+    Calculate temperature anomaly with lapse rate correction.
+
+    Computes anomaly accounting for elevation differences between model and
+    reference topography using a specified lapse rate (typically 6°C/km).
+
+    Parameters
+    ----------
+    t2m : np.ndarray
+        2-meter temperature in Kelvin, shape (nlats, nlons)
+    climatology: np.ndarray
+        Climatology in Kelvin, shape (nlats, nlons)
+    model_elevation : np.ndarray
+        Model topography in meters, shape (nlats, nlons)
+    reference_elevation : np.ndarray, optional
+        Reference topography in meters, shape (nlats, nlons).
+        If None, uses model_elevation (no lapse correction applied).
+    lapse_rate : float, optional
+        Atmospheric lapse rate in °C/km. Default: 6.0
+
+    Returns
+    -------
+    np.ndarray
+        Temperature anomaly in Celsius, shape (nlats, nlons)
+
+    Notes
+    -----
+    The anomaly formula is:
+        anomaly = T2M - (Climatology - lapse_rate * (model_elev - ref_elev) / 1000)
+
+    The lapse rate correction accounts for elevation differences between the
+    model and reference topography. This prevents spurious anomalies in
+    mountainous regions where model topography differs from the reference
+    (typically MERRA-2 at ~0.5° resolution).
+
+    """
+    # Convert to celsius from K
+    t2m = t2m - 273.15
+    climatology = climatology - 273.15
+
+    try:
+        reference_elevation = read_merra2_reference_topography(
+            t2m.shape[1], t2m.shape[0]
+        )
+    except Exception as e:
+        print(f"Unable to access reference elevation, SKIPPING LAPSE RATE CORRECTION")
+        print(f"Error: {e}")
+        return t2m - climatology  # Return anomaly without lapse rate correction
+
+    # Ensure all data matches data shape
+    if reference_elevation.shape != t2m.shape:
+        reference_elevation = regrid_data(
+            reference_elevation, t2m.shape[1], t2m.shape[0]
+        )
+
+    # Calculate lapse rate correction (°C/km * km = °C)
+    # if these are constant why can't I just precompute this? Do so if I need speedup
+    elev_diff = model_elevation - reference_elevation  # meters
+
+    lapse_correction = lapse_rate * (elev_diff / 1000.0)  # °C
+
+    # Compute anomaly
+    anomaly = t2m - (climatology - lapse_correction)
+
+    return anomaly
