@@ -83,7 +83,7 @@ products:
     product: winds_heights_250mb_EarthNow
     style: greyblue
   helicity:
-    product: max_reflectivity_EarthNow
+    product: helicity_max_reflectivity_EarthNow
     style: helicity
   cape:
     product: cape_EarthNow
