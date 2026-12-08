@@ -13,13 +13,10 @@ import geopandas as gpd
 import pandas as pd
 import numpy as np
 from pathlib import Path
-from typing import Optional, List, Tuple, Dict
-import matplotlib.pyplot as plt
+from typing import Optional, List
 import cartopy.crs as ccrs
-from matplotlib.patches import Polygon as MplPolygon
 from matplotlib.collections import PolyCollection
 from datetime import datetime
-import xml.etree.ElementTree as ET
 
 
 class NWSWarnings:
@@ -233,7 +230,7 @@ class NWSWarnings:
         self.shapefile_path = shapefile_path
         self.gdf = None
 
-    def load_shapefile(self):
+    def load_shapefile(self) -> gpd.GeoDataFrame:
         """Load the shapefile using geopandas"""
         if not Path(self.shapefile_path).exists():
             raise FileNotFoundError(f"Shapefile not found: {self.shapefile_path}")
@@ -245,47 +242,35 @@ class NWSWarnings:
 
     def filter_warnings(
         self,
-        warning_type: Optional[str] = None,
-        warning_status: Optional[str] = None,
+        warnings: Optional[gpd.GeoDataFrame] = None,
         valid_time: Optional[datetime] = None,
+        warning_type: Optional[str] | list[str] = None,
+        warning_status: Optional[str] | list[str] = None,
     ) -> gpd.GeoDataFrame:
         """
         Filter warnings by type, status, and time
 
         Parameters:
         -----------
-        warning_type : str, optional
-            Warning type code (e.g., 'TO', 'SV', 'FF')
-        warning_status : str, optional
-            Warning status ('W'=Warning, 'A'=Watch, 'Y'=Advisory, 'S'=Statement)
+        warnings : GeoDataFrame, optional
+            Pre-filtered warnings. If None, will load shapefile gdf.
         valid_time : datetime, optional
             Time to check validity (between ISSUED and EXPIRED)
+        warning_type : str | list[str], optional
+            Warning type code (e.g., 'TO', 'SV', 'FF')
+        warning_status : str | list[str], optional
+            Warning status ('W'=Warning, 'A'=Watch, 'Y'=Advisory, 'S'=Statement)
 
         Returns:
         --------
         GeoDataFrame : Filtered warnings
         """
-        if self.gdf is None:
-            self.load_shapefile()
-
-        filtered = self.gdf.copy()
-
-        # Filter by warning type (column name is 'PHENOM')
-        if warning_type is not None:
-            if "PHENOM" in filtered.columns:
-                filtered = filtered[filtered["PHENOM"] == warning_type]
-            elif "PROD_TYPE" in filtered.columns:
-                filtered = filtered[
-                    filtered["PROD_TYPE"].str.contains(warning_type, na=False)
-                ]
-
-        # Filter by warning status (column name is 'SIG')
-        if warning_status is not None:
-            if "SIG" in filtered.columns:
-                filtered = filtered[filtered["SIG"] == warning_status]
-            elif "GTYPE" in filtered.columns:
-                filtered = filtered[filtered["GTYPE"] == warning_status]
-
+        if warnings is not None:
+            filtered = warnings.copy()
+        else:
+            if self.gdf is None:
+                self.load_shapefile()
+            filtered = self.gdf.copy()
         # Filter by time validity
         if valid_time is not None:
             valid_time_int = int(valid_time.strftime("%Y%m%d%H%M"))
@@ -314,8 +299,35 @@ class NWSWarnings:
                     & (init_iss.notna())
                     & (init_exp.notna())
                 ]
+            print(f"    Filtered to {len(filtered)} warnings at {valid_time}")
 
-        print(f"Filtered to {len(filtered)} warnings")
+        # Filter by warning type (column name is 'PHENOM')
+        if warning_type is not None:
+            if not isinstance(warning_type, (list, tuple, set)):
+                warning_type = [warning_type]
+            if "PHENOM" in filtered.columns:
+                filtered = filtered[filtered["PHENOM"].isin(warning_type)]
+            elif "PROD_TYPE" in filtered.columns:
+                pattern = "|".join(re.escape(t) for t in warning_type)
+                filtered = filtered[
+                    filtered["PROD_TYPE"].str.contains(pattern, na=False)
+                ]
+            print(
+                f"    Filtered to {len(filtered)} warnings with types: {warning_type}"
+            )
+
+        # Filter by warning status (column name is 'SIG')
+        if warning_status is not None:
+            if not isinstance(warning_status, (list, tuple, set)):
+                warning_status = [warning_status]
+            if "SIG" in filtered.columns:
+                filtered = filtered[filtered["SIG"].isin(warning_status)]
+            elif "GTYPE" in filtered.columns:
+                filtered = filtered[filtered["GTYPE"].isin(warning_status)]
+            print(
+                f"    Filtered to {len(filtered)} warnings with status: {warning_status}"
+            )
+
         return filtered
 
     def _collect_polygons(self, geometries: List) -> List[np.ndarray]:
@@ -406,8 +418,8 @@ class NWSWarnings:
             return
 
         print(
-            f"  Rendering {type_name} {status_name}: "
-            f"{len(polygons)} polygons (color: {color}, width: {line_width:.1f}, z: {zorder_base}/{zorder_base+1})"
+            f"    Rendering {type_name} {status_name}: "
+            f"{len(polygons)} polygons (color: {color}, width: {line_width:.1f}, z: {zorder_base})"
         )
 
         # Plot filled polygons (if requested)
@@ -437,14 +449,14 @@ class NWSWarnings:
     def plot_warnings(
         self,
         ax,
+        valid_time: datetime,
         warnings: Optional[gpd.GeoDataFrame] = None,
-        warning_type: Optional[str] = None,
-        warning_status: Optional[str] = None,
-        valid_time: Optional[datetime] = None,
+        warning_type: Optional[str] | list[str] = None,
+        warning_status: Optional[str] | list[str] = None,
         outline_width: float = 1.0,
         fill: bool = False,
         alpha: float = 0.5,
-        transform: Optional[ccrs.Projection] = None,
+        transform: Optional[ccrs.Projection] = ccrs.PlateCarree(),
     ):
         """
         Plot specific warnings on a Cartopy map
@@ -457,14 +469,14 @@ class NWSWarnings:
         -----------
         ax : GeoAxes
             Cartopy GeoAxes to plot on
-        warnings : GeoDataFrame, optional
-            Pre-filtered warnings. If None, will filter using other parameters
-        warning_type : str, optional
-            Warning type to filter and plot (e.g., 'TO', 'SV')
-        warning_status : str, optional
-            Warning status to filter (e.g., 'W', 'A', 'Y', 'S')
-        valid_time : datetime, optional
+        valid_time : datetime
             Valid time to filter
+        warnings : GeoDataFrame, optional
+            Pre-filtered warnings. If None, will load shapefile gdf and filter by valid_time.
+        warning_type : str | list[str], optional
+            Warning type(s) to filter and plot (e.g., 'TO' or ['TO', 'SV'])
+        warning_status : str | list[str], optional
+            Warning status(es) to filter (e.g., 'W' or ['W', 'A', 'Y', 'S'])
         outline_width : float
             Line thickness for warnings (non-warnings automatically get 0.5x)
             Default: 1.0 (warnings=1.0, watches/advisories=0.5)
@@ -475,20 +487,28 @@ class NWSWarnings:
         transform : cartopy projection, optional
             Projection for coordinates (default: PlateCarree)
         """
-        if transform is None:
-            transform = ccrs.PlateCarree()
 
-        # Get warnings to plot
+        # If no pre-filtered warnings passed, filter by time only (get all types and statuses) -- quicker than filtering by type/status first
         if warnings is None:
-            warnings = self.filter_warnings(warning_type, warning_status, valid_time)
-
-        if len(warnings) == 0:
-            print(f"No warnings to plot")
+            warnings = self.filter_warnings(valid_time=valid_time)
+        # If warnings are provided, filter by valid_time
+        else:
+            warnings = self.filter_warnings(warnings, valid_time=valid_time)
+        # Exit function if there are no warnings to plot
+        if warnings.empty:
+            print("No warnings to plot")
             return
+
+        if warning_type or warning_status:
+            warnings = self.filter_warnings(
+                warnings=warnings,
+                warning_type=warning_type,
+                warning_status=warning_status,
+            )
 
         # Group by PHENOM.SIG
         warning_groups = {}
-        for idx, row in warnings.iterrows():
+        for _, row in warnings.iterrows():
             phenom = row.get("PHENOM", None)
             sig = row.get("SIG", None)
 
@@ -498,14 +518,11 @@ class NWSWarnings:
                     warning_groups[key] = []
                 warning_groups[key].append(row.geometry)
 
-        # Determine z-order based on whether this is a warning or not
-        if warning_status == "W":
-            zorder_base = 3  # Warnings on top
-        else:
-            zorder_base = 1  # Non-warnings below
-
         # Render each group
         for phenom_sig, geometries in warning_groups.items():
+            # Determine z-order based on whether this is a warning or not
+            sig = phenom_sig.split(".")[1]
+            zorder_base = 3 if sig == "W" else 1
             self._render_warning_group(
                 ax,
                 phenom_sig,
