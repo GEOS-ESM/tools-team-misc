@@ -44,6 +44,7 @@ from earthnow.paths import (
     COUNTY_BORDERS_5M,
     ROADS_10M,
     ROADS_MAJOR_10M,
+    SEA_ICE_DIR,
     city_file,
 )
 
@@ -453,8 +454,9 @@ class WxMapPlotter:
 
     @staticmethod
     def _get_seaice_map(year, month, day, hour):
-        filename = f"/discover/nobackup/projects/gmao/share/dao_ops/fvInput/g5gcm/bcs/realtime/OSTIA_REYNOLDS/2880x1440/dataoceanfile_OSTIA_REYNOLDS_ICE.2880x1440.{year:04d}.data"
-
+        filename = (
+            SEA_ICE_DIR / f"dataoceanfile_OSTIA_REYNOLDS_ICE.2880x1440.{year:04d}.data"
+        )
         if not os.path.exists(filename):
             raise FileNotFoundError(f"File not found: {filename}")
 

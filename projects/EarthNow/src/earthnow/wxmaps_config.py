@@ -366,6 +366,7 @@ class StyleConfig:
         return StyleConfig(
             use_base_image=True,
             base_image_type="natural_earth_greyblue",
+            show_seaice=True,
         )
 
     @staticmethod
