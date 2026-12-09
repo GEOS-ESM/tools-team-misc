@@ -13,5 +13,6 @@ from . import conus2kmrp
 from . import conus2kmfc_lcc
 from . import conus2kmrp_lcc
 from . import merra2
+from . import merra2_constant
 
 __all__ = ["DATA_READERS"]
