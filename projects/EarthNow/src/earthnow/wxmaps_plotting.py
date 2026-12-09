@@ -1242,14 +1242,13 @@ class WxMapPlotter:
                 )
             else:
                 # Show ALL warnings and watches at this time
-                print(f"   Plotting ALL active warnings and watches")
-                nws.plot_all_warnings(
+                print("   Plotting ALL active warnings and watches of all phenomena")
+                nws.plot_warnings(
                     self.ax,
                     valid_time=valid_time,
                     outline_width=outline_width,
                     fill=fill,
                     alpha=alpha,
-                    transform=ccrs.PlateCarree(),
                 )
 
         except Exception as e:
