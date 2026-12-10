@@ -26,7 +26,7 @@ REFL_LEVELS = np.arange(5.0, 80.0, 5.0)  # 5–75 dBZ
 # ------------------------------------------------------------------
 # Main product function
 # ------------------------------------------------------------------
-@register("max_reflectivity_EarthNow")
+@register("helicity_max_reflectivity_EarthNow")
 def plot_max_reflectivity(fig, ax, plotter, reader, args):
     """
     Plot maximum composite radar reflectivity (dBZ) and updraft helicity

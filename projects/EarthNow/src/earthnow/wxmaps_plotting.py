@@ -44,6 +44,7 @@ from earthnow.paths import (
     COUNTY_BORDERS_5M,
     ROADS_10M,
     ROADS_MAJOR_10M,
+    SEA_ICE_DIR,
     city_file,
 )
 
@@ -453,8 +454,9 @@ class WxMapPlotter:
 
     @staticmethod
     def _get_seaice_map(year, month, day, hour):
-        filename = f"/discover/nobackup/projects/gmao/share/dao_ops/fvInput/g5gcm/bcs/realtime/OSTIA_REYNOLDS/2880x1440/dataoceanfile_OSTIA_REYNOLDS_ICE.2880x1440.{year:04d}.data"
-
+        filename = (
+            SEA_ICE_DIR / f"dataoceanfile_OSTIA_REYNOLDS_ICE.2880x1440.{year:04d}.data"
+        )
         if not os.path.exists(filename):
             raise FileNotFoundError(f"File not found: {filename}")
 
@@ -1162,6 +1164,7 @@ class WxMapPlotter:
         -----------
         pdate: str
         """
+        print("Adding NWS warnings/watches overlay...")
         valid_time = parse_date_string(pdate)
         try:
             from earthnow.wxmaps_nws_warnings import NWSWarnings, get_nws_shapefile_path
@@ -1170,93 +1173,88 @@ class WxMapPlotter:
             year = valid_time.year
             shapefile = get_nws_shapefile_path(self.style.nws_shapefile_base, year)
 
-            print(f"Loading NWS warnings from: {shapefile}")
+            print(f"   Loading NWS warnings from: {shapefile}")
 
             # Create warnings handler
             nws = NWSWarnings(shapefile)
             nws.load_shapefile()
 
-            # Determine outline width from style config (default 1.0)
+            # Determine outline width, fill and alpha from style
             # This gives warnings=1.0, watches/advisories=0.5 automatically
-            outline_width = getattr(self.style, "nws_warning_outline_width", 1.0)
-
-            # Determine fill setting
-            fill = getattr(self.style, "nws_warning_fill", False)
-
-            # Determine alpha
-            alpha = getattr(self.style, "nws_warning_alpha", 0.5)
+            outline_width = self.style.nws_warning_outline_width
+            fill = self.style.nws_warning_fill
+            alpha = self.style.nws_warning_alpha
 
             # Plot warnings based on configuration
-            if (
-                hasattr(self.style, "nws_custom_type")
-                and hasattr(self.style, "nws_custom_status")
-                and self.style.nws_custom_type
-                and self.style.nws_custom_status
-            ):
-                # Plot specific custom warning type/status
+            if self.style.nws_severe_only:
+                # Show only severe weather warnings (TO.W and SV.W)
                 print(
-                    f"Plotting custom warning: {self.style.nws_custom_type}.{self.style.nws_custom_status}"
+                    f"   Plotting SEVERE warnings only (Tornado + Severe Thunderstorm Warning) at {valid_time}"
                 )
                 nws.plot_warnings(
                     self.ax,
-                    warning_type=self.style.nws_custom_type,
-                    warning_status=self.style.nws_custom_status,
-                    valid_time=valid_time,
+                    valid_time,
+                    warning_type=["TO", "SV"],
+                    warning_status=["W"],
                     outline_width=outline_width,
                     fill=fill,
                     alpha=alpha,
-                    transform=ccrs.PlateCarree(),
                 )
-            elif (
-                hasattr(self.style, "nws_warning_types")
-                and self.style.nws_warning_types
-            ):
+            elif self.style.nws_warnings_only:
+                print(f"   Plotting SIGNIFICANCE Warning only at {valid_time}")
+                nws.plot_warnings(
+                    self.ax,
+                    valid_time,
+                    warning_status=["W"],
+                    outline_width=outline_width,
+                    fill=fill,
+                    alpha=alpha,
+                )
+            elif self.style.nws_warning_tuples is not None:
                 # Plot multiple specific warning types (list of tuples like [('TO', 'W'), ('SV', 'W')])
-                for warning_type, warning_status in self.style.nws_warning_types:
-                    type_name = nws.VTEC_PHENOMENA.get(warning_type, warning_type)
-                    status_name = nws.VTEC_SIGNIFICANCE.get(
-                        warning_status, warning_status
-                    )
-                    print(f"Plotting {type_name} {status_name}")
+                print(
+                    f"   Plotting warning/watches (PHENOMENA, SIGNIFICANCE): {self.style.nws_warning_tuples}"
+                )
+                # Prefilter for date for speed
+                warnings_date = nws.filter_warnings(valid_time=valid_time)
+
+                for warning_type, warning_status in self.style.nws_warning_tuples:
+
                     nws.plot_warnings(
                         self.ax,
+                        valid_time,
+                        warnings=warnings_date,
                         warning_type=warning_type,
                         warning_status=warning_status,
-                        valid_time=valid_time,
                         outline_width=outline_width,
                         fill=fill,
                         alpha=alpha,
-                        transform=ccrs.PlateCarree(),
                     )
-            elif hasattr(self.style, "nws_severe_only") and self.style.nws_severe_only:
-                # Show only severe weather warnings (TO.W and SV.W)
+            elif self.style.nws_warning_types is not None:
                 print(
-                    f"Plotting SEVERE warnings only (Tornado + Severe Thunderstorm) at {valid_time}"
+                    f"   Plotting warnings/watches of types: {self.style.nws_warning_types}"
                 )
-                nws.plot_all_warnings(
+                nws.plot_warnings(
                     self.ax,
                     valid_time=valid_time,
+                    warning_type=self.style.nws_warning_types,
                     outline_width=outline_width,
                     fill=fill,
                     alpha=alpha,
-                    severe_only=True,
-                    transform=ccrs.PlateCarree(),
                 )
             else:
-                # DEFAULT: Show ALL warnings and watches at this time
-                print(f"Plotting ALL active warnings and watches at {valid_time}")
-                nws.plot_all_warnings(
+                # Show ALL warnings and watches at this time
+                print("   Plotting ALL active warnings and watches of all phenomena")
+                nws.plot_warnings(
                     self.ax,
                     valid_time=valid_time,
                     outline_width=outline_width,
                     fill=fill,
                     alpha=alpha,
-                    severe_only=False,
-                    transform=ccrs.PlateCarree(),
                 )
 
         except Exception as e:
-            print(f"Warning: Could not load NWS warnings: {e}")
+            print(f"   Warning: Could not load NWS warnings: {e}")
             import traceback
 
             traceback.print_exc()

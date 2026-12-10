@@ -88,17 +88,19 @@ class StyleConfig:
     # NWS Warnings options
     show_nws_warnings: bool = False
     nws_shapefile_base: str = str(paths.NWS_SHAPEFILE_DIR)
-    nws_warning_types: Optional[List[Tuple[str, str]]] = (
+    nws_severe_only: bool = False  # Show only tornado and severe thunderstorm warnings
+    nws_warnings_only: bool = False  # Show only warnings, not watches or advisories
+    nws_warning_types: Optional[List[str]] = (
+        None  # List of types: e.g. ['TO', 'SV', 'FF', 'MA', 'AF', ]
+    )
+    nws_warning_tuples: Optional[List[Tuple[str, str]]] = (
         None  # List of (type, status) tuples: [('TO', 'W'), ('SV', 'W')]
     )
     nws_warning_alpha: float = 0.5
     nws_warning_fill: bool = False  # Default to outline only
     nws_warning_outline_width: float = (
-        1.0  # Warnings get this value, watches/advisories get 0.5x
+        1.5  # Warnings get this value, watches/advisories get 0.5x
     )
-    nws_custom_type: Optional[str] = None  # Single warning type: 'TO', 'SV', etc.
-    nws_custom_status: Optional[str] = None  # Single status: 'W', 'A', 'Y', 'S'
-    nws_severe_only: bool = False  # Show only tornado and severe thunderstorm warnings
 
     boundaries: list[str] = field(default_factory=list)  # Defaults to empty I think
     coastline_color: str = "#333333"
@@ -364,6 +366,7 @@ class StyleConfig:
         return StyleConfig(
             use_base_image=True,
             base_image_type="natural_earth_greyblue",
+            show_seaice=True,
         )
 
     @staticmethod
@@ -378,7 +381,7 @@ class StyleConfig:
             state_alpha=0.8,
             show_roads=True,
             show_nws_warnings=True,
-            nws_severe_only=True,
+            nws_warnings_only=True,
         )
 
     @staticmethod

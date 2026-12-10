@@ -8,7 +8,6 @@ environment variables to adapt to a different HPC cluster or local install:
     EARTHNOW_OSSE2_ROOT  — OSSE2 project data root
     EARTHNOW_GMAO_OPS    — GMAO ops published data root
     EARTHNOW_CITIES_DIR  — city data files directory
-    EARTHNOW_CLIMATOLOGY_DIR — climatology data files directory
 """
 
 import os
@@ -38,7 +37,7 @@ def env_path(name: str, default: str | Path) -> Path:
 # DATA URIS
 # ---------------------------------------------------------------------------
 
-# Note - uris are currently not used
+# Note: uris are currently hardcoded into the data readers?
 MERRA2_URI = env_check(
     "EARTHNOW_MERRA2_URI",
     "/discover/nobackup/projects/gmao/merra2/data/pub/products/MERRA2_all/Y%Y/M%m/MERRA2.$collection.%Y%m%d.nc4",
@@ -70,6 +69,9 @@ _OSSE2_ROOT = env_path("EARTHNOW_OSSE2_ROOT", "/discover/nobackup/projects/gmao/
 _GMAO_OPS = env_path(
     "EARTHNOW_GMAO_OPS", "/discover/nobackup/projects/gmao/gmao_ops/pub"
 )
+_GMAO_SHARE_OPS = env_path(
+    "EARTHNOW_GMAO_SHARE_OPS", "/discover/nobackup/projects/gmao/share/gmao_ops"
+)
 
 _CARTOPY_CONFIG = env_path("CARTOPY_CONFIG", "/discover/swdev/gmao-tools/Visualization")
 # Set cartopy.config['data_dir'] = CARTOPY_CONFIG to use existing natural earth
@@ -82,6 +84,16 @@ BASE_IMAGE_DIR = env_path("EARTHNOW_BASE_IMAGE_DIR", _G6DEV_PUB / "BMNG")
 GSHHS_DIR = env_path("EARTHNOW_GSHHS_DIR", _OSSE2_ROOT / "GSHHG" / "v2.3.7")
 NWS_SHAPEFILE_DIR = env_path(
     "EARTHNOW_NWS_SHAPEFILE_DIR", _OSSE2_ROOT / "TSE_staging" / "SHAPE_FILES" / "ALL"
+)
+SEA_ICE_DIR = env_path(
+    "EARTHNOW_SEA_ICE_DIR",
+    _GMAO_SHARE_OPS
+    / "fvInput"
+    / "g5gcm"
+    / "bcs"
+    / "realtime"
+    / "OSTIA_REYNOLDS"
+    / "2880x1440",
 )
 LCC_GRID_FILE = env_path(
     "EARTHNOW_LCC_GRID_FILE", _OSSE2_ROOT / "stage" / "BCS_FILES" / "lambert_grid.nc4"
