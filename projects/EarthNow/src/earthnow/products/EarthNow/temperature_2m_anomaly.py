@@ -10,7 +10,10 @@ See docs/T2M_ANOMALY.md for full documentation.
 
 import numpy as np
 import cartopy.crs as ccrs
-from matplotlib.colors import LinearSegmentedColormap, Normalize
+from matplotlib.colors import (
+    LinearSegmentedColormap,
+    Normalize,
+)
 from earthnow.products.registry import register
 from earthnow.wxmaps_climatology_utils import (
     read_climatology_3day_smooth,
@@ -30,29 +33,31 @@ variable = "tanom"
 ANOMALY_COLORS = (
     np.array(
         [
-            [95, 27, 136],  # -21°C (byte 0)
-            [159, 31, 130],  # -19°C (byte 12)
-            [204, 97, 175],  # -17°C (byte 24)
-            [214, 195, 229],  # -15°C (byte 36)
-            [68, 103, 238],  # -13°C (byte 48)
-            [8, 19, 81],  # -11°C (byte 60)
-            [16, 18, 104],  #  -9°C (byte 72)
-            [78, 86, 158],  #  -7°C (byte 85)
-            [111, 138, 203],  #  -5°C (byte 97)
-            [155, 199, 240],  #  -3°C (byte 109)
-            [249, 250, 253],  #  -1°C (byte 121)
-            [251, 254, 254],  #   0°C (byte 127)
-            [253, 245, 142],  #   1°C (byte 133)
-            [253, 146, 73],  #   3°C (byte 145)
-            [249, 55, 21],  #   5°C (byte 157)
-            [172, 9, 10],  #   7°C (byte 170)
-            [101, 0, 5],  #   9°C (byte 182)
-            [74, 29, 26],  #  11°C (byte 194)
-            [104, 71, 64],  #  13°C (byte 206)
-            [171, 127, 116],  #  15°C (byte 218)
-            [251, 179, 189],  #  17°C (byte 230)
-            [210, 79, 81],  #  19°C (byte 242)
-            [162, 20, 35],  #  21°C (byte 255)
+            [95, 27, 136],  # dark purple | -21°C (byte 0)
+            [159, 31, 130],  # magenta-purple | -19°C (byte 12)
+            [204, 97, 175],  # light magenta | -17°C (byte 24)
+            [214, 195, 229],  # pale lavender | -15°C (byte 36)
+            [68, 103, 238],  # bright blue | -13°C (byte 48)
+            [8, 19, 81],  # very dark navy | -11°C (byte 60)
+            [16, 18, 104],  # dark navy | -9°C (byte 72)
+            [49, 56, 123],  # slate blue | -7°C (byte 78)
+            [78, 86, 158],  # muted blue | -5°C (byte 85)
+            [111, 138, 203],  # cornflower blue | -3°C (byte 97)
+            [155, 199, 240],  # light blue | -1°C (byte 109)
+            [193, 224, 254],  # pale blue | -0.5°C (byte 115)
+            [255, 255, 255],  # white | 0°C (byte 127)
+            [252, 220, 125],  # light yellow | +0.5°C (byte 139)
+            [253, 146, 73],  # orange | +1 °C (byte 145)
+            [249, 55, 21],  # red-orange | +3°C (byte 157)
+            [172, 9, 10],  # dark red | +5°C (byte 170)
+            [101, 0, 5],  # dark maroon | +7°C (byte 182)
+            [74, 29, 26],  # dark brown | +9°C (byte 194)
+            [104, 71, 64],  # brown-grey | +11°C (byte 206)
+            [171, 127, 116],  # taupe | +13°C (byte 218)
+            [207, 165, 157],  # light taupe | +15°C (byte 224)
+            [231, 122, 128],  # salmon pink | +17°C (byte 236)
+            [210, 79, 81],  # light red | +19°C (byte 242)
+            [162, 20, 35],  # deep red | +21°C (byte 255)
         ]
     )
     / 255.0
@@ -70,7 +75,8 @@ ANOMALY_LEVELS = [
     -5,
     -3,
     -1,
-    0,
+    -0.5,
+    0.5,
     1,
     3,
     5,
@@ -83,7 +89,7 @@ ANOMALY_LEVELS = [
     19,
     21,
 ]
-
+# print(f"COLORS: {len(ANOMALY_COLORS)}, LEVELS: {len(ANOMALY_LEVELS)}")
 # ------------------------------------------------------------------
 # Main product function
 # ------------------------------------------------------------------
@@ -160,39 +166,35 @@ def plot_temperature_2m_anomaly(fig, ax, plotter, reader, args):
         climatology,
         model_elevation,
     )
-    logger.debug(
+    print(
         f"Temperature anomaly calculated: shape {anomaly.shape}, min {anomaly.min()}, max {anomaly.max()}"
     )
-
-    vmin, vmax = min(ANOMALY_LEVELS), max(ANOMALY_LEVELS)
 
     # ------------------------------------------------------------------
     # Colormap + normalization
     # ------------------------------------------------------------------
-    norm = Normalize(vmin=vmin, vmax=vmax)
-
-    # Create colormap with normalized positions for each level
-    # Normalize levels to [0, 1] range
-    normalized_positions = (np.array(ANOMALY_LEVELS) - vmin) / (vmax - vmin)
     cmap = LinearSegmentedColormap.from_list(
         "EarthNow_temperature_2m_anomaly",
-        list(zip(normalized_positions, ANOMALY_COLORS)),
+        ANOMALY_COLORS,
         N=256,
     )
-
+    norm = Normalize(min(ANOMALY_LEVELS), max(ANOMALY_LEVELS))
     # ------------------------------------------------------------------
     # Plot field
     # ------------------------------------------------------------------
     # Crop data to view
     lats, lons, anomaly = plotter.crop_data_to_view(lats, lons, anomaly)
+    # alpha = np.where(np.abs(anomaly) < 1.0, 0.5, 1.0)  # Mask out |anomalies| < 0.5°C
+    # I decided to turn off the alpha and have no basemap. This will show consistently on the the map that white = close to climatology over ocean and land
     plot = ax.pcolormesh(
         lons,
         lats,
         anomaly,
         cmap=cmap,
         norm=norm,
+        # alpha=alpha,
         transform=ccrs.PlateCarree(),
-        shading="nearest",
+        shading="gouraud",
         zorder=4,
     )
 
@@ -207,7 +209,7 @@ def plot_temperature_2m_anomaly(fig, ax, plotter, reader, args):
             ticks,
             variable,
             "2-Meter Temperature Anomaly (°C)",
-            tick_labelsize=42,
+            tick_labelsize=50,
         )
 
     return plot
