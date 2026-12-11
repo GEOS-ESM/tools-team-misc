@@ -69,7 +69,7 @@ products:
     style: t2m
   tanom:
     product: temperature_2m_anomaly_EarthNow
-    style: greytopoland_states
+    style: tanom
   precip:
     product: rain_snow_accumulation_total_EarthNow
     style: greytopo_states

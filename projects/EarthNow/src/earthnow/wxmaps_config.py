@@ -443,6 +443,18 @@ class StyleConfig:
         )
 
     @staticmethod
+    @register_style("tanom")
+    def tanom() -> "StyleConfig":
+        """Style for 2 Meter Temperature Anomaly product plots"""
+        return StyleConfig(
+            background_color="white",
+            use_base_shapefiles=False,
+            boundaries=["coastlines", "countries", "states"],
+            coastline_width=0.1,
+            state_width=0.2,
+        )
+
+    @staticmethod
     @register_style("greybackground")
     def greybackground() -> "StyleConfig":
         """Grey land/ocean style for testing"""
