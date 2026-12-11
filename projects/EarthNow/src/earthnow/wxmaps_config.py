@@ -308,13 +308,29 @@ class StyleConfig:
     @staticmethod
     @register_style("greytopo_states")
     def greytopo_states() -> "StyleConfig":
-        """Grey topo natural earth imagery"""
+        """Grey topo natural earth imagery and political boundaries"""
         return StyleConfig(
             text_color="white",
             use_base_image=True,
             base_image_type="natural_earth_grey_ice",
             base_image_ocean=True,
             ocean_color="#d7d7d7",
+            boundaries=["coastlines", "countries", "states"],
+            coastline_width=0.2,
+            country_width=0.3,
+            state_width=0.2,
+        )
+
+    @staticmethod
+    @register_style("greytopoland_states")
+    def greytopoland_states() -> "StyleConfig":
+        """Grey topo natural earth imagery and political boundaries and white ocean"""
+        return StyleConfig(
+            text_color="white",
+            use_base_image=True,
+            base_image_type="natural_earth_grey_ice",
+            base_image_ocean=True,
+            ocean_color="#FFFFFF",
             boundaries=["coastlines", "countries", "states"],
             coastline_width=0.2,
             country_width=0.3,
@@ -420,6 +436,18 @@ class StyleConfig:
         """Style for 2 Meter Temperature product plots"""
         return StyleConfig(
             background_color="black",
+            use_base_shapefiles=False,
+            boundaries=["coastlines", "countries", "states"],
+            coastline_width=0.1,
+            state_width=0.2,
+        )
+
+    @staticmethod
+    @register_style("tanom")
+    def tanom() -> "StyleConfig":
+        """Style for 2 Meter Temperature Anomaly product plots"""
+        return StyleConfig(
+            background_color="white",
             use_base_shapefiles=False,
             boundaries=["coastlines", "countries", "states"],
             coastline_width=0.1,
