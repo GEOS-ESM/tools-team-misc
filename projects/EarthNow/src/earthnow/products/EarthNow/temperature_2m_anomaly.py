@@ -21,7 +21,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-variable = "t2anom"
+variable = "tanom"
 # ------------------------------------------------------------------
 # Temperature Anomaly Colormap + Levels (°C)
 # ------------------------------------------------------------------

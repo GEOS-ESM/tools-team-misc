@@ -34,7 +34,7 @@ plot_global:
     - radar
     - sandwich
     - precip
-    - t2m_anom
+    - tanom
   streams: [conus2km]
   regions: [global]
 plot_conus_LCC:
@@ -58,7 +58,7 @@ plot_conus_latlon:
     - aerosols
     - carbon
     - geocolor
-    - t2m_anom
+    - tanom
   streams: [conus2km]
   regions: [conus]
 # Product Definitions
@@ -67,7 +67,7 @@ products:
   t2m:
     product: temperature_2m_EarthNow
     style: t2m
-  t2anom:
+  tanom:
     product: temperature_2m_anomaly_EarthNow
     style: t2m
   precip:
