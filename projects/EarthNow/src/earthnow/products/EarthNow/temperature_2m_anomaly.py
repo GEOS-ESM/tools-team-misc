@@ -16,6 +16,7 @@ from matplotlib.colors import (
 )
 from earthnow.products.registry import register
 from earthnow.wxmaps_climatology_utils import (
+    compute_model_trailing_mean,
     read_climatology_3day_smooth,
     calculate_temperature_anomaly,
     read_or_create_model_phis,
@@ -125,13 +126,12 @@ def plot_temperature_2m_anomaly(fig, ax, plotter, reader, args):
     - Topography: Static model elevation grid + MERRA-2 reference
     """
 
-    # Read T2M data from model
-    data, lats, lons, _ = reader.read_variable(
-        args.fdate, args.pdate, variables=["TMP_2M", "T2M"]
+    # Read and compute running 24-hour average for T2M
+    t2m_running_avg, lats, lons = compute_model_trailing_mean(
+        reader, args.fdate, args.pdate, variables=["TMP_2M", "T2M"]
     )
-    # print(meta)
-    logger.debug(
-        f"\nModel T2M data shape: {data.shape}, min {data.min()}, max {data.max()}"
+    print(
+        f"Model T2M running average shape: {t2m_running_avg.shape}, min {t2m_running_avg.min()}, max {t2m_running_avg.max()}"
     )
 
     # Read in model elevation with special function (not time dependent)
@@ -139,9 +139,9 @@ def plot_temperature_2m_anomaly(fig, ax, plotter, reader, args):
     model_elevation = read_or_create_model_phis()
 
     # These should be the same resolution
-    if model_elevation.shape != data.shape:
+    if model_elevation.shape != t2m_running_avg.shape:
         raise ValueError(
-            f"Model elevation shape {model_elevation.shape} does not match T2M shape {data.shape}"
+            f"Model elevation shape {model_elevation.shape} does not match T2M shape {t2m_running_avg.shape}"
         )
 
     # Convert geopotential to height in meters
@@ -150,15 +150,15 @@ def plot_temperature_2m_anomaly(fig, ax, plotter, reader, args):
         f"Model elevation (PHIS) shape: {model_elevation.shape}, min {model_elevation.min()}, max {model_elevation.max()}"
     )
 
-    # Read climatology with 3-day smoothing, return matching data.shape
-    climatology = read_climatology_3day_smooth(args.pdate, data.shape)
+    # Read climatology with 3-day smoothing, return matching t2m_running_avg.shape
+    climatology = read_climatology_3day_smooth(args.pdate, t2m_running_avg.shape)
     logger.debug(
         f"Climatology shape: {climatology.shape}, min {climatology.min()}, max {climatology.max()}"
     )
 
     # Calculate anomaly
     anomaly = calculate_temperature_anomaly(
-        data,
+        t2m_running_avg,
         climatology,
         model_elevation,
     )

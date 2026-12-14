@@ -7,9 +7,8 @@ T2M anomaly product calculation.
 See docs/T2M_ANOMALY.md for complete documentation.
 """
 
-from io import Reader
 import numpy as np
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from scipy import ndimage
 from typing import Tuple, Optional, Union
@@ -22,6 +21,20 @@ import netCDF4
 # Constants
 GRAVITY = 9.80665  # m/s^2
 LAPSE_RATE = 6.0  # °C/km (standard atmospheric lapse rate)
+
+
+def return_24hr_times(end_dt: datetime, interval_minutes: int) -> list[datetime]:
+    start_dt = end_dt - timedelta(hours=23, minutes=interval_minutes)
+    step = timedelta(minutes=interval_minutes)
+
+    timestamps = []
+    current = start_dt
+
+    while current <= end_dt:
+        timestamps.append(current)
+        current += step
+
+    return timestamps
 
 
 def read_or_create_model_phis():
@@ -44,10 +57,114 @@ def read_or_create_model_phis():
             variables=["PHIS"],
         )
     return model_phis
+
+
+def compute_model_trailing_mean(
+    reader,
+    fdate: str,
+    pdate: str,
+    variables: str | list,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Read 24-hour trailing mean of model variable (e.g., T2M) from the data reader.
+
+    Parameters
+    ----------
+    reader : Reader
+        Data reader instance for model data
+    fdate : str
+        Forecast date string (YYYYMMDD_HHz)
+    pdate : str
+        Product date string (YYYYMMDD_HHz)
+    variable_name : str, optional
+        Variable name to read (default: "TMP_2M")
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray, np.ndarray]
+        Tuple containing:
+        - data : np.ndarray
+            24-hour running mean data array, shape (nlats, nlons)
+        - lats : np.ndarray
+            Latitude array corresponding to data
+        - lons : np.ndarray
+            Longitude array corresponding to data
+
+    """
+    original_reader = reader  # Keep a reference to the original reader
+    original_fdate = fdate
+    original_pdate = pdate
+
+    # Calculate times in last 24 hours of data at 30 min intervals
+    pdate_dt = parse_date_string(pdate)
+    fdate_dt = parse_date_string(fdate)
+    times = return_24hr_times(pdate_dt, 30)
+    print(f"fdate: {fdate}, pdate: {pdate_dt}")
+    print(
+        f"Computing trailing mean from {times[0]} to {times[-1]} with {len(times)} time steps."
+    )
+    # Read in each time and stack into an array:
+    data_list = []
+    if reader.stream.type == "analysis":
+        # If analysis, 24 hour trailing is just the last 24 hours of analysis data
+        # However, as we approach the NRT, the analysis is not finished,but if we change the data reader config that should account for it
+        for time in times:
+
+            pdate = time.strftime("%Y%m%d_%H%Mz")
+            try:
+                data, lats, lons, meta = reader.read_variable(
+                    fdate, pdate, variables=variables
+                )
+                data_list.append(data)
+                print("  Read analysis data for time:", time)
+
+            except Exception as e:
+                print(e)
+                print(
+                    f"Unable to read analysis data for {time}, skipping this time step."
+                )
+
+    elif reader.stream.type == "forecast":
+        # forecast begins at 21:30 the day before, where the "missing" analysis data is from the day before
+        forecast_start_dt = fdate_dt - timedelta(hours=2, minutes=30)
+        for time in times:
+            # Check if before or after forecast date
+            if time < forecast_start_dt:
+                if reader.__class__.__name__ == "conus2kmfc":
+                    reader = DATA_READERS["conus2kmrp"]()
+                if reader.__class__.__name__ == "conus2kmfc_lcc":
+                    reader = DATA_READERS["conus2kmrp_lcc"]()
+                fdate = time.strftime("%Y%m%d_00z")
+                pdate = time.strftime("%Y%m%d_%H%Mz")
+            else:
+                reader = original_reader
+                fdate = original_fdate
+                pdate = time.strftime("%Y%m%d_%H%Mz")
+            try:
+                data, lats, lons, meta = reader.read_variable(
+                    fdate, pdate, variables=variables
+                )
+                data_list.append(data)
+                print(
+                    f"  Read {reader.__class__.__name__} {reader.stream.type} data for",
+                    time,
+                )
+            except Exception as e:
+                print(
+                    f"  Warning: Unable to read {reader.__class__.__name__} {reader.stream.type} data for {time}, skipping this time step."
+                )
+                print(f"  {e}")
+
+    # Calculate 24-hour running mean along the time axis (axis=0)
+    running_mean_data = np.mean(data_list, axis=0)
+
+    return running_mean_data, lats, lons
+
+
 def read_climatology_3day_smooth(
     date: Union[str, datetime],
     target_shape: Tuple[int, int],
-    climatology_file: str = None,
+    climatology_file: Optional[str] = None,
 ) -> np.ndarray:
     """
     Read climatology data with 3-day running mean smoothing.
@@ -75,8 +192,6 @@ def read_climatology_3day_smooth(
     ------
     FileNotFoundError
         If climatology file does not exist
-    ImportError
-        If netCDF4 is not available
     RuntimeError
         If error occurs reading climatology data
     """
@@ -254,7 +369,7 @@ def calculate_temperature_anomaly(
     (typically MERRA-2 at ~0.5° resolution).
 
     """
-    # Convert to celsius from K
+    # Convert to celsius from K - I actually don't need todo this since the anomaly is the same in K or C, but I will do it for clarity
     t2m = t2m - 273.15
     climatology = climatology - 273.15
 
