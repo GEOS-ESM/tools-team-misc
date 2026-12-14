@@ -16,7 +16,7 @@ from typing import Tuple, Optional, Union
 
 from earthnow import paths
 from earthnow.wxmaps_utils import parse_date_string
-from earthnow.data_readers.merra2_constant import merra2_constant
+from earthnow.data_readers import DATA_READERS
 import netCDF4
 
 # Constants
@@ -24,6 +24,26 @@ GRAVITY = 9.80665  # m/s^2
 LAPSE_RATE = 6.0  # °C/km (standard atmospheric lapse rate)
 
 
+def read_or_create_model_phis():
+    try:
+        ds = netCDF4.Dataset(paths.MODEL_PHIS, "r")
+        model_phis = ds.variables["PHIS"][:]
+        print(
+            f"Read model PHIS from {paths.MODEL_PHIS}: shape {model_phis.shape}, min {model_phis.min()}, max {model_phis.max()}"
+        )
+        ds.close()
+        return model_phis
+    except FileNotFoundError:
+        print(
+            f"Model PHIS file not found at {paths.MODEL_PHIS}. Reading from static file instead."
+        )
+        phis_reader = DATA_READERS["conus2kmrp"]()
+        model_phis, _, _, _ = phis_reader.read_variable(
+            "20261101_00z",
+            "20261101_0130z",  # Read custom datetime for PHIS since its only in the tavg times
+            variables=["PHIS"],
+        )
+    return model_phis
 def read_climatology_3day_smooth(
     date: Union[str, datetime],
     target_shape: Tuple[int, int],
@@ -131,8 +151,8 @@ def read_merra2_reference_topography(target_lons: int, target_lats: int) -> np.n
         Reference topography in meters, shape (target_lats, target_lons)
     """
     # Use MERRA-2 reader
-    reader = merra2_constant()
-    merra2_phis, _, _, _ = reader.read_constant_variable(
+    merra2_reader = DATA_READERS["merra2_constant"]()
+    merra2_phis, _, _, _ = merra2_reader.read_constant_variable(
         variables=["PHIS"]
     )  # Load PHIS variable
 

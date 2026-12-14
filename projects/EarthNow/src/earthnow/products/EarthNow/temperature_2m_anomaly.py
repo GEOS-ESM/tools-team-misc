@@ -18,8 +18,8 @@ from earthnow.products.registry import register
 from earthnow.wxmaps_climatology_utils import (
     read_climatology_3day_smooth,
     calculate_temperature_anomaly,
+    read_or_create_model_phis,
 )
-from earthnow.data_readers.conus2kmrp import conus2kmrp
 import logging
 
 logger = logging.getLogger(__name__)
@@ -133,14 +133,10 @@ def plot_temperature_2m_anomaly(fig, ax, plotter, reader, args):
     logger.debug(
         f"\nModel T2M data shape: {data.shape}, min {data.min()}, max {data.max()}"
     )
-    # Read in model elevation special (not time dependent)
+
+    # Read in model elevation with special function (not time dependent)
     # Note lcc will not work with this product, but it is only in the config for latlon
-    phis_reader = conus2kmrp()
-    model_elevation, _, _, _ = phis_reader.read_variable(
-        "20261101_00z",
-        "20261101_0130z",  # Read custom datetime for PHIS since its only in the tavg times
-        variables=["PHIS"],
-    )
+    model_elevation = read_or_create_model_phis()
 
     # These should be the same resolution
     if model_elevation.shape != data.shape:
