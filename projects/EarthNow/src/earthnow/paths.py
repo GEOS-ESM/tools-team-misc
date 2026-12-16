@@ -120,6 +120,10 @@ CLIMATOLOGY_FILE = env_path(
 MODEL_PHIS = env_path(
     "MODEL_PHIS", "/discover/nobackup/hzafar/EarthNow/static/model_phis_2km.nc4"
 )
+# Static merra2 phis data (regridded to match model phis)
+MERRA2_PHIS_2KM = env_path(
+    "MERRA2_PHIS_KM", "/discover/nobackup/hzafar/EarthNow/static/merra2_phis_2km.nc4"
+)
 
 SHAPEFILES_PATH = env_path("SHAPEFILES_PATH", _CARTOPY_CONFIG / "shapefiles")
 

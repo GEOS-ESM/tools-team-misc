@@ -265,23 +265,29 @@ def read_merra2_reference_topography(target_lons: int, target_lats: int) -> np.n
     np.ndarray
         Reference topography in meters, shape (target_lats, target_lons)
     """
-    # Use MERRA-2 reader
-    merra2_reader = DATA_READERS["merra2_constant"]()
-    merra2_phis, _, _, _ = merra2_reader.read_constant_variable(
-        variables=["PHIS"]
-    )  # Load PHIS variable
-
-    # Convert geopotential to height in meters (PHIS / g)
-    merra2_m = merra2_phis / GRAVITY
-
-    # Regrid to target resolution if needed
-    if merra2_m.shape != (target_lats, target_lons):
+    try:
+        ds = netCDF4.Dataset(paths.MERRA2_PHIS_2KM, "r")
+        merra2_phis = ds.variables["PHIS"][:]
+        ds.close()
         print(
-            f"Regridding MERRA-2 reference topography  from {merra2_m.shape} to ({target_lats}, {target_lons})"
+            f"Read MERRA2 regridded PHIS from {paths.MERRA2_PHIS_2KM}: shape {merra2_phis.shape}, min {merra2_phis.min()}, max {merra2_phis.max()}"
         )
-        merra2_m = regrid_data(merra2_m, target_lons, target_lats)
+    except FileNotFoundError:
+        # Use MERRA-2 reader
+        merra2_reader = DATA_READERS["merra2_constant"]()
+        merra2_phis, _, _, meta = merra2_reader.read_constant_variable(
+            variables=["PHIS"]
+        )  # Load PHIS variable
 
-    return merra2_m
+        # Regrid to target resolution if needed
+        if merra2_phis.shape != (target_lats, target_lons):
+            print(
+                f"Regridding MERRA-2 reference topography  from {merra2_phis.shape} to ({target_lats}, {target_lons})"
+            )
+            merra2_phis = regrid_data(merra2_phis, target_lons, target_lats)
+            meta.update({"notes": "regridded from MERRA2 grid to target latlons"})
+
+    return merra2_phis
 
 
 def regrid_data(
@@ -356,7 +362,7 @@ def calculate_temperature_anomaly(
     Returns
     -------
     np.ndarray
-        Temperature anomaly in Celsius, shape (nlats, nlons)
+        Temperature anomaly in Kelvin/Celsius, shape (nlats, nlons)
 
     Notes
     -----
@@ -369,30 +375,22 @@ def calculate_temperature_anomaly(
     (typically MERRA-2 at ~0.5° resolution).
 
     """
-    # Convert to celsius from K - I actually don't need todo this since the anomaly is the same in K or C, but I will do it for clarity
-    t2m = t2m - 273.15
-    climatology = climatology - 273.15
 
+    # Convert geopotential to height in meters (PHIS / g)
+    model_elevation_m = model_elevation / GRAVITY
     try:
         reference_elevation = read_merra2_reference_topography(
             t2m.shape[1], t2m.shape[0]
         )
-    except Exception as e:
-        print(f"Unable to access reference elevation, SKIPPING LAPSE RATE CORRECTION")
-        print(f"Error: {e}")
-        return t2m - climatology  # Return anomaly without lapse rate correction
-
-    # Ensure all data matches data shape
-    if reference_elevation.shape != t2m.shape:
-        reference_elevation = regrid_data(
-            reference_elevation, t2m.shape[1], t2m.shape[0]
+        reference_elevation_m = reference_elevation / GRAVITY
+        # Calculate lapse rate correction (°C/km * km = °C)
+        elev_diff = model_elevation_m - reference_elevation_m  # meters
+        lapse_correction = lapse_rate * (elev_diff / 1000.0)  # °C
+    except:
+        print(
+            "Unable to read MERRA-2 reference topography, skipping lapse rate correction."
         )
-
-    # Calculate lapse rate correction (°C/km * km = °C)
-    # if these are constant why can't I just precompute this? Do so if I need speedup
-    elev_diff = model_elevation - reference_elevation  # meters
-
-    lapse_correction = lapse_rate * (elev_diff / 1000.0)  # °C
+        lapse_correction = np.zeros_like(t2m)
 
     # Compute anomaly
     anomaly = t2m - (climatology - lapse_correction)

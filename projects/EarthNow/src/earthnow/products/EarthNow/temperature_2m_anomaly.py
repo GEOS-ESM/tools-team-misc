@@ -144,8 +144,6 @@ def plot_temperature_2m_anomaly(fig, ax, plotter, reader, args):
             f"Model elevation shape {model_elevation.shape} does not match T2M shape {t2m_running_avg.shape}"
         )
 
-    # Convert geopotential to height in meters
-    model_elevation = model_elevation / 9.80665
     logger.debug(
         f"Model elevation (PHIS) shape: {model_elevation.shape}, min {model_elevation.min()}, max {model_elevation.max()}"
     )
