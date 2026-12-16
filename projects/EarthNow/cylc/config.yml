@@ -119,13 +119,13 @@ streams:
   conus2kmfc:
     model: conus2km
     ftime: PT0H
-    stime: PT0H
+    stime: -PT2H30M
     etime: PT72H
     tinc: PT30M
   conus2kmrp:
     model: conus2km
     stime: -P5D
-    etime: -PT30M
+    etime: -PT3H
     tinc: PT30M
   conus2kmfc_lcc:
     model: conus2km
