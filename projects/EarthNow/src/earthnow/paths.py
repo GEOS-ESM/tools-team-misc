@@ -76,6 +76,7 @@ _GMAO_SHARE_OPS = env_path(
 _CARTOPY_CONFIG = env_path("CARTOPY_CONFIG", "/discover/swdev/gmao-tools/Visualization")
 # Set cartopy.config['data_dir'] = CARTOPY_CONFIG to use existing natural earth
 
+
 # ---------------------------------------------------------------------------
 # Derived constants
 # ---------------------------------------------------------------------------
@@ -113,6 +114,15 @@ CITIES_DIR = env_path("EARTHNOW_CITIES_DIR", _CARTOPY_CONFIG / "cities")
 CLIMATOLOGY_FILE = env_path(
     "EARTHNOW_CLIMATOLOGY_FILE",
     "/discover/nobackup/npthomas/MERRA2/dailyavgs/daily_climatology/temperature_climatology_19912020.nc",
+)
+
+# Static model phis data (written from model output, not time dependent)
+MODEL_PHIS = env_path(
+    "MODEL_PHIS", "/discover/nobackup/hzafar/EarthNow/static/model_phis_2km.nc4"
+)
+# Static merra2 phis data (regridded to match model phis)
+MERRA2_PHIS_2KM = env_path(
+    "MERRA2_PHIS_KM", "/discover/nobackup/hzafar/EarthNow/static/merra2_phis_2km.nc4"
 )
 
 SHAPEFILES_PATH = env_path("SHAPEFILES_PATH", _CARTOPY_CONFIG / "shapefiles")

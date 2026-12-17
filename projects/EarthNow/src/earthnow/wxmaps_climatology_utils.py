@@ -7,16 +7,15 @@ T2M anomaly product calculation.
 See docs/T2M_ANOMALY.md for complete documentation.
 """
 
-from io import Reader
 import numpy as np
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from scipy import ndimage
 from typing import Tuple, Optional, Union
 
 from earthnow import paths
 from earthnow.wxmaps_utils import parse_date_string
-from earthnow.data_readers.merra2_constant import merra2_constant
+from earthnow.data_readers import DATA_READERS
 import netCDF4
 
 # Constants
@@ -24,10 +23,148 @@ GRAVITY = 9.80665  # m/s^2
 LAPSE_RATE = 6.0  # °C/km (standard atmospheric lapse rate)
 
 
+def return_24hr_times(end_dt: datetime, interval_minutes: int) -> list[datetime]:
+    start_dt = end_dt - timedelta(hours=23, minutes=interval_minutes)
+    step = timedelta(minutes=interval_minutes)
+
+    timestamps = []
+    current = start_dt
+
+    while current <= end_dt:
+        timestamps.append(current)
+        current += step
+
+    return timestamps
+
+
+def read_or_create_model_phis():
+    try:
+        ds = netCDF4.Dataset(paths.MODEL_PHIS, "r")
+        model_phis = ds.variables["PHIS"][:]
+        print(
+            f"Read model PHIS from {paths.MODEL_PHIS}: shape {model_phis.shape}, min {model_phis.min()}, max {model_phis.max()}"
+        )
+        ds.close()
+        return model_phis
+    except FileNotFoundError:
+        print(
+            f"Model PHIS file not found at {paths.MODEL_PHIS}. Reading from static file instead."
+        )
+        phis_reader = DATA_READERS["conus2kmrp"]()
+        model_phis, _, _, _ = phis_reader.read_variable(
+            "20261101_00z",
+            "20261101_0130z",  # Read custom datetime for PHIS since its only in the tavg times
+            variables=["PHIS"],
+        )
+    return model_phis
+
+
+def compute_model_trailing_mean(
+    reader,
+    fdate: str,
+    pdate: str,
+    variables: str | list,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Read 24-hour trailing mean of model variable (e.g., T2M) from the data reader.
+
+    Parameters
+    ----------
+    reader : Reader
+        Data reader instance for model data
+    fdate : str
+        Forecast date string (YYYYMMDD_HHz)
+    pdate : str
+        Product date string (YYYYMMDD_HHz)
+    variable_name : str, optional
+        Variable name to read (default: "TMP_2M")
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray, np.ndarray]
+        Tuple containing:
+        - data : np.ndarray
+            24-hour running mean data array, shape (nlats, nlons)
+        - lats : np.ndarray
+            Latitude array corresponding to data
+        - lons : np.ndarray
+            Longitude array corresponding to data
+
+    """
+    original_reader = reader  # Keep a reference to the original reader
+    original_fdate = fdate
+    original_pdate = pdate
+
+    # Calculate times in last 24 hours of data at 30 min intervals
+    pdate_dt = parse_date_string(pdate)
+    fdate_dt = parse_date_string(fdate)
+    times = return_24hr_times(pdate_dt, 30)
+    print(f"fdate: {fdate}, pdate: {pdate_dt}")
+    print(
+        f"Computing trailing mean from {times[0]} to {times[-1]} with {len(times)} time steps."
+    )
+    # Read in each time and stack into an array:
+    data_list = []
+    if reader.stream.type == "analysis":
+        # If analysis, 24 hour trailing is just the last 24 hours of analysis data
+        # However, as we approach the NRT, the analysis is not finished,but if we change the data reader config that should account for it
+        for time in times:
+
+            pdate = time.strftime("%Y%m%d_%H%Mz")
+            try:
+                data, lats, lons, meta = reader.read_variable(
+                    fdate, pdate, variables=variables
+                )
+                data_list.append(data)
+                print("  Read analysis data for time:", time)
+
+            except Exception as e:
+                print(e)
+                print(
+                    f"Unable to read analysis data for {time}, skipping this time step."
+                )
+
+    elif reader.stream.type == "forecast":
+        # forecast begins at 21:30 the day before, where the "missing" analysis data is from the day before
+        forecast_start_dt = fdate_dt - timedelta(hours=2, minutes=30)
+        for time in times:
+            # Check if before or after forecast date
+            if time < forecast_start_dt:
+                if reader.__class__.__name__ == "conus2kmfc":
+                    reader = DATA_READERS["conus2kmrp"]()
+                if reader.__class__.__name__ == "conus2kmfc_lcc":
+                    reader = DATA_READERS["conus2kmrp_lcc"]()
+                fdate = time.strftime("%Y%m%d_00z")
+                pdate = time.strftime("%Y%m%d_%H%Mz")
+            else:
+                reader = original_reader
+                fdate = original_fdate
+                pdate = time.strftime("%Y%m%d_%H%Mz")
+            try:
+                data, lats, lons, meta = reader.read_variable(
+                    fdate, pdate, variables=variables
+                )
+                data_list.append(data)
+                print(
+                    f"  Read {reader.__class__.__name__} {reader.stream.type} data for",
+                    time,
+                )
+            except Exception as e:
+                print(
+                    f"  Warning: Unable to read {reader.__class__.__name__} {reader.stream.type} data for {time}, skipping this time step."
+                )
+                print(f"  {e}")
+
+    # Calculate 24-hour running mean along the time axis (axis=0)
+    running_mean_data = np.mean(data_list, axis=0)
+
+    return running_mean_data, lats, lons
+
+
 def read_climatology_3day_smooth(
     date: Union[str, datetime],
     target_shape: Tuple[int, int],
-    climatology_file: str = None,
+    climatology_file: Optional[str] = None,
 ) -> np.ndarray:
     """
     Read climatology data with 3-day running mean smoothing.
@@ -55,8 +192,6 @@ def read_climatology_3day_smooth(
     ------
     FileNotFoundError
         If climatology file does not exist
-    ImportError
-        If netCDF4 is not available
     RuntimeError
         If error occurs reading climatology data
     """
@@ -130,23 +265,29 @@ def read_merra2_reference_topography(target_lons: int, target_lats: int) -> np.n
     np.ndarray
         Reference topography in meters, shape (target_lats, target_lons)
     """
-    # Use MERRA-2 reader
-    reader = merra2_constant()
-    merra2_phis, _, _, _ = reader.read_constant_variable(
-        variables=["PHIS"]
-    )  # Load PHIS variable
-
-    # Convert geopotential to height in meters (PHIS / g)
-    merra2_m = merra2_phis / GRAVITY
-
-    # Regrid to target resolution if needed
-    if merra2_m.shape != (target_lats, target_lons):
+    try:
+        ds = netCDF4.Dataset(paths.MERRA2_PHIS_2KM, "r")
+        merra2_phis = ds.variables["PHIS"][:]
+        ds.close()
         print(
-            f"Regridding MERRA-2 reference topography  from {merra2_m.shape} to ({target_lats}, {target_lons})"
+            f"Read MERRA2 regridded PHIS from {paths.MERRA2_PHIS_2KM}: shape {merra2_phis.shape}, min {merra2_phis.min()}, max {merra2_phis.max()}"
         )
-        merra2_m = regrid_data(merra2_m, target_lons, target_lats)
+    except FileNotFoundError:
+        # Use MERRA-2 reader
+        merra2_reader = DATA_READERS["merra2_constant"]()
+        merra2_phis, _, _, meta = merra2_reader.read_constant_variable(
+            variables=["PHIS"]
+        )  # Load PHIS variable
 
-    return merra2_m
+        # Regrid to target resolution if needed
+        if merra2_phis.shape != (target_lats, target_lons):
+            print(
+                f"Regridding MERRA-2 reference topography  from {merra2_phis.shape} to ({target_lats}, {target_lons})"
+            )
+            merra2_phis = regrid_data(merra2_phis, target_lons, target_lats)
+            meta.update({"notes": "regridded from MERRA2 grid to target latlons"})
+
+    return merra2_phis
 
 
 def regrid_data(
@@ -221,7 +362,7 @@ def calculate_temperature_anomaly(
     Returns
     -------
     np.ndarray
-        Temperature anomaly in Celsius, shape (nlats, nlons)
+        Temperature anomaly in Kelvin/Celsius, shape (nlats, nlons)
 
     Notes
     -----
@@ -234,30 +375,22 @@ def calculate_temperature_anomaly(
     (typically MERRA-2 at ~0.5° resolution).
 
     """
-    # Convert to celsius from K
-    t2m = t2m - 273.15
-    climatology = climatology - 273.15
 
+    # Convert geopotential to height in meters (PHIS / g)
+    model_elevation_m = model_elevation / GRAVITY
     try:
         reference_elevation = read_merra2_reference_topography(
             t2m.shape[1], t2m.shape[0]
         )
-    except Exception as e:
-        print(f"Unable to access reference elevation, SKIPPING LAPSE RATE CORRECTION")
-        print(f"Error: {e}")
-        return t2m - climatology  # Return anomaly without lapse rate correction
-
-    # Ensure all data matches data shape
-    if reference_elevation.shape != t2m.shape:
-        reference_elevation = regrid_data(
-            reference_elevation, t2m.shape[1], t2m.shape[0]
+        reference_elevation_m = reference_elevation / GRAVITY
+        # Calculate lapse rate correction (°C/km * km = °C)
+        elev_diff = model_elevation_m - reference_elevation_m  # meters
+        lapse_correction = lapse_rate * (elev_diff / 1000.0)  # °C
+    except:
+        print(
+            "Unable to read MERRA-2 reference topography, skipping lapse rate correction."
         )
-
-    # Calculate lapse rate correction (°C/km * km = °C)
-    # if these are constant why can't I just precompute this? Do so if I need speedup
-    elev_diff = model_elevation - reference_elevation  # meters
-
-    lapse_correction = lapse_rate * (elev_diff / 1000.0)  # °C
+        lapse_correction = np.zeros_like(t2m)
 
     # Compute anomaly
     anomaly = t2m - (climatology - lapse_correction)

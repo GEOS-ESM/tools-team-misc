@@ -34,7 +34,7 @@ plot_global:
     - radar
     - sandwich
     - precip
-    - t2m_anom
+    - tanom
   streams: [conus2km]
   regions: [global]
 plot_conus_LCC:
@@ -58,7 +58,7 @@ plot_conus_latlon:
     - aerosols
     - carbon
     - geocolor
-    - t2m_anom
+    - tanom
   streams: [conus2km]
   regions: [conus]
 # Product Definitions
@@ -67,9 +67,9 @@ products:
   t2m:
     product: temperature_2m_EarthNow
     style: t2m
-  t2anom:
+  tanom:
     product: temperature_2m_anomaly_EarthNow
-    style: t2m
+    style: tanom
   precip:
     product: rain_snow_accumulation_total_EarthNow
     style: greytopo_states
@@ -119,13 +119,13 @@ streams:
   conus2kmfc:
     model: conus2km
     ftime: PT0H
-    stime: PT0H
+    stime: -PT2H30M
     etime: PT72H
     tinc: PT30M
   conus2kmrp:
     model: conus2km
     stime: -P5D
-    etime: -PT30M
+    etime: -PT3H
     tinc: PT30M
   conus2kmfc_lcc:
     model: conus2km
