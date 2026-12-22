@@ -32,7 +32,7 @@ class S5P_L2_AER_AI(Observation):
         # The time data is stored as time (seconds since 2010-01-01 00:00:00 UTC) and delta_time (milliseconds since the start of the file) but there is also a time_utc variable that could greatly simplify that I am using
         # Read in raw utc and convert to datetime64[ms] format
         raw_utc = ds.variables["time_utc"][0, :].astype(str)
-        dt_1d = np.array([str(t).rstrip("Z") for t in raw_utc], dtype="datetime64[ms]")
+        dt_1d = np.array([str(t).rstrip("Z") for t in raw_utc], dtype="datetime64[s]")
         # Broadcast the time data to match the shape of the lat/lon arrays
         dt_2d = np.broadcast_to(dt_1d[:, None], lats.shape)
 
