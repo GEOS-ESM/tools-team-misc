@@ -55,7 +55,7 @@ class Observation(object):
         self.times = self.times[sort_indices]
 
         tbins = (
-            np.round(self.times.astype(int) / hours_in_secs) * hours_in_secs
+            np.round(self.times.astype("datetime64[s]").astype("int64") / hours_in_secs) * hours_in_secs
         ).astype("datetime64[s]")
 
         sorted_idx = np.argsort(tbins, kind="stable")
